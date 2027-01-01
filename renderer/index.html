@@ -70,8 +70,13 @@
           <button id="optimize-source-btn" type="button">Choisir...</button>
         </div>
 
-        <label for="optimize-destination">Dossier de destination</label>
-        <div class="folder-row">
+        <label class="optimize-check">
+          <input id="optimize-same-folder" type="checkbox" />
+          <span>Enregistrer dans le même dossier (sous-dossier aOut)</span>
+        </label>
+
+        <label for="optimize-destination" id="optimize-destination-label">Dossier de destination</label>
+        <div class="folder-row" id="optimize-destination-row">
           <input id="optimize-destination" type="text" readonly placeholder="Hors du dossier à analyser" />
           <button id="optimize-destination-btn" type="button">Choisir...</button>
         </div>
@@ -133,6 +138,7 @@
       </div>
     </div>
 
+    <div class="app-body">
     <div class="main-container">
       <div class="hero">
         <div class="hero-inner">
@@ -231,6 +237,7 @@
       <span id="docker-banner-download-msg">Docker n'est pas prêt : installe-le ou démarre-le depuis les <a id="docker-banner-link" href="#">services</a>.</span>
       <span id="docker-banner-status-msg" class="hidden"></span>
     </p>
+    </div>
   </div>
 
   <script src="renderer.js"></script>

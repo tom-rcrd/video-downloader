@@ -4,6 +4,7 @@
   const panel = $('panel');
   const sourceInput = $('source');
   const destinationInput = $('destination');
+  const sameFolderInput = $('same-folder');
   const encoderSelect = $('encoder');
   const errorEl = $('error');
   const summaryEl = $('summary');
@@ -18,6 +19,7 @@
 
   const FOLDERS_KEY = 'optimize-folders';
   let rows = new Map();
+  let outputFolder = '';
   let gpuChecked = false;
 
   function formatSize(bytes) {
@@ -55,7 +57,7 @@
     cancelBtn.classList.toggle('hidden', !busy);
     cancelBtn.disabled = false;
     progressEl.classList.toggle('hidden', !busy);
-    for (const el of [$('source-btn'), $('destination-btn'), encoderSelect]) el.disabled = busy;
+    for (const el of [$('source-btn'), $('destination-btn'), sameFolderInput, encoderSelect]) el.disabled = busy;
     for (const row of rows.values()) row.checkbox.disabled = busy || row.done;
     if (!busy) toggle.textContent = 'Optimiser';
     updateStartButton();
@@ -103,6 +105,7 @@
   }
 
   function renderScan(result) {
+    outputFolder = result.destination;
     for (const item of result.items) {
       const details = [formatSize(item.size), ...item.reasons];
       if (item.hdr) details.push('HDR converti en SDR');
@@ -118,7 +121,7 @@
       `${result.items.length} à convertir${result.items.length ? ` (${formatSize(size)})` : ''}`,
       `${result.light} déjà légère(s)`,
     ];
-    if (result.alreadyDone) parts.push(`${result.alreadyDone} déjà dans la destination`);
+    if (result.alreadyDone) parts.push(`${result.alreadyDone} déjà convertie(s)`);
     if (result.errors.length) parts.push(`${result.errors.length} ignorée(s)`);
     setSummary(parts.join(', ') + '.');
   }
@@ -135,16 +138,30 @@
     const folder = await window.api.chooseFolder();
     if (!folder) return;
     input.value = folder;
+    foldersChanged();
+  }
+
+  function showDestination() {
+    for (const id of ['destination-label', 'destination-row']) $(id).classList.toggle('hidden', sameFolderInput.checked);
+  }
+
+  // Une analyse ne vaut que pour les dossiers avec lesquels elle a été faite.
+  function foldersChanged() {
     localStorage.setItem(FOLDERS_KEY, JSON.stringify({
       source: sourceInput.value,
       destination: destinationInput.value,
+      sameFolder: sameFolderInput.checked,
     }));
+    showDestination();
     resetResults();
   }
 
   const saved = JSON.parse(localStorage.getItem(FOLDERS_KEY) || '{}');
   sourceInput.value = saved.source || '';
   destinationInput.value = saved.destination || '';
+  sameFolderInput.checked = !!saved.sameFolder;
+  showDestination();
+  sameFolderInput.addEventListener('change', foldersChanged);
 
   toggle.addEventListener('click', () => {
     panel.classList.remove('hidden');
@@ -157,7 +174,7 @@
   });
   $('source-btn').addEventListener('click', () => chooseInto(sourceInput));
   $('destination-btn').addEventListener('click', () => chooseInto(destinationInput));
-  openBtn.addEventListener('click', () => window.api.openFolder(destinationInput.value));
+  openBtn.addEventListener('click', () => window.api.openFolder(outputFolder));
   cancelBtn.addEventListener('click', () => {
     cancelBtn.disabled = true;
     window.api.optimizeCancel();
@@ -171,6 +188,7 @@
       const result = await window.api.optimizeScan({
         source: sourceInput.value,
         destination: destinationInput.value,
+        sameFolder: sameFolderInput.checked,
       });
       if (result.cancelled) setSummary('Analyse annulée.');
       else renderScan(result);

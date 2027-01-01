@@ -499,19 +499,49 @@ function broadcastDockerStatus(message, options = {}) {
   }
 }
 
+// La barre de titre de Windows est remplacée par l'en-tête de l'appli. Seuls les trois
+// boutons système restent natifs (ancrage Windows 11, accessibilité), sur fond
+// transparent. Hauteur et couleurs à garder en accord avec renderer/style.css.
+const TITLE_BAR_HEIGHT = 44;
+const WINDOW_THEMES = {
+  light: { background: '#ebebeb', symbols: '#4f46e5' },
+  dark: { background: '#16171b', symbols: '#eceef1' },
+};
+
+function getWindowTheme() {
+  return WINDOW_THEMES[readSettings().theme] || WINDOW_THEMES.light;
+}
+
+function getTitleBarOverlay() {
+  return { color: '#00000000', symbolColor: getWindowTheme().symbols, height: TITLE_BAR_HEIGHT };
+}
+
+ipcMain.on('set-theme', (event, theme) => {
+  if (!Object.hasOwn(WINDOW_THEMES, theme)) return;
+  if (readSettings().theme !== theme) writeSettings({ ...readSettings(), theme });
+  const window = BrowserWindow.fromWebContents(event.sender);
+  window.setTitleBarOverlay(getTitleBarOverlay());
+  window.setBackgroundColor(getWindowTheme().background);
+});
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1360,
     height: 900,
-    minWidth: 480,
+    minWidth: 720,
     minHeight: 420,
     autoHideMenuBar: true,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: getTitleBarOverlay(),
+    backgroundColor: getWindowTheme().background,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
     },
   });
+  // Sans barre de titre, la touche Alt ferait apparaître le menu d'Electron.
+  if (app.isPackaged) mainWindow.removeMenu();
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
 

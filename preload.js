@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
+  setTheme: (theme) => ipcRenderer.send('set-theme', theme),
   analyze: (url) => ipcRenderer.invoke('analyze', url),
   download: (opts) => ipcRenderer.invoke('download', opts),
   cancelDownload: () => ipcRenderer.send('cancel-download'),

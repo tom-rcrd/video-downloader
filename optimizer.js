@@ -6,6 +6,9 @@ const VIDEO_EXTENSIONS = new Set(['.mkv', '.mp4', '.avi', '.m4v', '.mov', '.webm
 const MAX_WIDTH = 1920;
 const MAX_BITRATE = 6_000_000;
 const PROBE_CONCURRENCY = 4;
+// Sous-dossier du dossier analysé qui reçoit les résultats quand on ne choisit pas de
+// destination. Il est toujours ignoré par l'analyse.
+const OUTPUT_FOLDER = 'aOut';
 const HDR_TRANSFERS = new Set(['smpte2084', 'arib-std-b67']);
 // Sous-titres que le MKV accepte tels quels. Ceux des MP4 (mov_text) doivent être
 // convertis en SRT, sinon ffmpeg refuse tout le fichier. Les autres sont ignorés.
@@ -58,8 +61,9 @@ async function listVideos(dir, signal, unreadable) {
   const files = [];
   for (const entry of entries) {
     const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) files.push(...(await listVideos(full, signal, unreadable)));
-    else if (entry.isFile() && VIDEO_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) files.push(full);
+    if (entry.isDirectory()) {
+      if (entry.name !== OUTPUT_FOLDER) files.push(...(await listVideos(full, signal, unreadable)));
+    } else if (entry.isFile() && VIDEO_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) files.push(full);
   }
   return files;
 }
@@ -137,12 +141,13 @@ async function detectHdr(ffprobe, file, media, signal) {
   return HDR_TRANSFERS.has(transfer) ? transfer : null;
 }
 
-async function scan({ source, destination, ffprobe, signal, onProgress = () => {} }) {
-  if (!source || !destination) throw new Error('Choisis un dossier source et un dossier de destination.');
+async function scan({ source, destination, sameFolder = false, ffprobe, signal, onProgress = () => {} }) {
+  if (!source) throw new Error('Choisis un dossier à analyser.');
+  if (!sameFolder && !destination) throw new Error('Choisis un dossier de destination.');
   const src = path.resolve(source);
-  const dst = path.resolve(destination);
+  const dst = sameFolder ? path.join(src, OUTPUT_FOLDER) : path.resolve(destination);
   if (!fs.existsSync(src)) throw new Error('Le dossier source est introuvable.');
-  if (isInside(src, dst)) throw new Error('La destination doit être hors du dossier source.');
+  if (!sameFolder && isInside(src, dst)) throw new Error('La destination doit être hors du dossier source.');
 
   const errors = [];
   const files = await listVideos(src, signal, errors);
@@ -183,7 +188,7 @@ async function scan({ source, destination, ffprobe, signal, onProgress = () => {
   await Promise.all(Array.from({ length: PROBE_CONCURRENCY }, worker));
 
   items.sort((a, b) => a.id - b.id);
-  return { items, total: files.length, light, alreadyDone, errors };
+  return { items, destination: dst, total: files.length, light, alreadyDone, errors };
 }
 
 function buildArgs(item, output, encoder) {
@@ -325,12 +330,12 @@ function registerOptimizer({ ipcMain, app, powerSaveBlocker, binDir }) {
 
   ipcMain.handle('optimize-has-gpu', () => hasNvenc(ffmpeg));
 
-  ipcMain.handle('optimize-scan', (event, { source, destination }) =>
+  ipcMain.handle('optimize-scan', (event, { source, destination, sameFolder }) =>
     exclusive(async (signal) => {
       plan = new Map();
       const send = sender(event);
       const result = await scan({
-        source, destination, ffprobe, signal,
+        source, destination, sameFolder, ffprobe, signal,
         onProgress: (p) => send({ type: 'scan', ...p }),
       });
       plan = new Map(result.items.map((item) => [item.id, item]));

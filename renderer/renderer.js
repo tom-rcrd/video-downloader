@@ -9,6 +9,7 @@ const THEME_KEY = 'theme';
 function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme);
   themeToggle.textContent = theme === 'dark' ? 'Mode clair' : 'Mode sombre';
+  window.api.setTheme(theme);
 }
 
 applyTheme(localStorage.getItem(THEME_KEY) || 'light');
