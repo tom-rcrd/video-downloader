@@ -2,15 +2,17 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
-  <title>akiHome - Downloader</title>
+  <title>aDownloader</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <div class="app">
     <header class="app-header">
-      <h1>akiHome - <i>Downloader</i></h1>
+      <h1>a<i>Downloader</i></h1>
       <div class="app-header-actions">
         <button id="theme-toggle" class="pill-btn" type="button">Mode sombre</button>
+        <button id="services-toggle" class="pill-btn" type="button">Services</button>
+        <button id="optimize-toggle" class="pill-btn" type="button">Optimiser</button>
         <button id="ai-settings-toggle" class="pill-btn" type="button">
           Réglages IA
           <span class="pill-badge">+</span>
@@ -36,6 +38,66 @@
         <input id="searx-url-input" type="text" placeholder="http://localhost:8080/search" />
 
         <button id="ai-settings-save-btn" class="primary modal-save-btn">Enregistrer</button>
+      </div>
+    </div>
+
+    <div id="services-panel" class="modal-overlay hidden">
+      <div class="modal optimize-modal">
+        <div class="modal-header">
+          <p class="modal-title">Services</p>
+          <button id="services-close-btn" type="button" class="modal-close-btn" aria-label="Fermer">×</button>
+        </div>
+        <p class="muted optimize-intro">Active seulement ce dont tu as besoin : l'application indique alors ce qu'il faut installer.</p>
+        <ul id="services-list" class="services-list"></ul>
+        <p id="services-error" class="error hidden"></p>
+        <div class="optimize-actions">
+          <button id="services-refresh-btn" type="button">Actualiser</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="optimize-panel" class="modal-overlay hidden">
+      <div class="modal optimize-modal">
+        <div class="modal-header">
+          <p class="modal-title">Optimiser une médiathèque</p>
+          <button id="optimize-close-btn" type="button" class="modal-close-btn" aria-label="Fermer">×</button>
+        </div>
+        <p class="muted optimize-intro">Convertit les vidéos trop lourdes en H.264 1080p (MKV, audio AAC stéréo). Les originaux ne sont pas touchés.</p>
+
+        <label for="optimize-source">Dossier à analyser</label>
+        <div class="folder-row">
+          <input id="optimize-source" type="text" readonly placeholder="Aucun dossier choisi" />
+          <button id="optimize-source-btn" type="button">Choisir...</button>
+        </div>
+
+        <label for="optimize-destination">Dossier de destination</label>
+        <div class="folder-row">
+          <input id="optimize-destination" type="text" readonly placeholder="Hors du dossier à analyser" />
+          <button id="optimize-destination-btn" type="button">Choisir...</button>
+        </div>
+
+        <label for="optimize-encoder">Encodage</label>
+        <select id="optimize-encoder">
+          <option value="cpu">Processeur (plus lent, fichiers plus légers)</option>
+        </select>
+
+        <p id="optimize-error" class="error hidden"></p>
+        <p id="optimize-summary" class="muted hidden"></p>
+        <ul id="optimize-list" class="optimize-list hidden"></ul>
+
+        <div id="optimize-progress" class="optimize-progress hidden">
+          <div class="progress-bar">
+            <div id="optimize-progress-fill" class="progress-fill"></div>
+          </div>
+          <p id="optimize-progress-text" class="muted"></p>
+        </div>
+
+        <div class="optimize-actions">
+          <button id="optimize-scan-btn" type="button" class="primary subtle">Analyser</button>
+          <button id="optimize-start-btn" type="button" class="primary subtle hidden">Convertir</button>
+          <button id="optimize-open-btn" type="button" class="hidden">Ouvrir la destination</button>
+          <button id="optimize-cancel-btn" type="button" class="hidden">Annuler</button>
+        </div>
       </div>
     </div>
 
@@ -66,8 +128,8 @@
           <p class="modal-title">Docker requis</p>
           <button id="docker-required-close-btn" type="button" class="modal-close-btn" aria-label="Fermer">×</button>
         </div>
-        <p>La recherche de source alternative (IA) a besoin de Docker Desktop pour lancer le moteur de recherche, et il n'est pas détecté sur cet ordinateur.</p>
-        <button id="docker-required-download-btn" type="button" class="primary modal-save-btn">Télécharger Docker Desktop</button>
+        <p>La recherche de source alternative (IA) a besoin de Docker Desktop pour lancer le moteur de recherche, et il n'est pas prêt sur cet ordinateur.</p>
+        <button id="docker-required-download-btn" type="button" class="primary modal-save-btn">Ouvrir les services</button>
       </div>
     </div>
 
@@ -153,7 +215,7 @@
                 <button id="apply-all-btn" type="button" class="primary subtle hidden">Tout remplacer</button>
               </div>
               <p id="cross-ref-unavailable-msg" class="muted hidden">
-                Cette fonctionnalité nécessite <a id="ollama-banner-link" href="#">Ollama</a> ainsi qu'un modèle installé (ex : Qwen).
+                Fonction désactivée ou incomplète : active-la dans les <a id="ollama-banner-link" href="#">services</a>.
               </p>
               <div id="cross-ref-result" class="cross-ref-result hidden">
                 <p id="cross-ref-note"></p>
@@ -166,11 +228,13 @@
     </div>
 
     <p id="docker-banner" class="docker-banner hidden">
-      <span id="docker-banner-download-msg">Docker n'est pas installé, veuillez le télécharger <a id="docker-banner-link" href="#">ici</a>.</span>
+      <span id="docker-banner-download-msg">Docker n'est pas prêt : installe-le ou démarre-le depuis les <a id="docker-banner-link" href="#">services</a>.</span>
       <span id="docker-banner-status-msg" class="hidden"></span>
     </p>
   </div>
 
   <script src="renderer.js"></script>
+  <script src="optimizer.js"></script>
+  <script src="services.js"></script>
 </body>
 </html>

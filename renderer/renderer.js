@@ -58,7 +58,7 @@ const ollamaBannerLink = document.getElementById('ollama-banner-link');
 
 ollamaBannerLink.addEventListener('click', (e) => {
   e.preventDefault();
-  window.api.openOllamaDownload();
+  window.openServices();
 });
 
 const dockerBanner = document.getElementById('docker-banner');
@@ -70,10 +70,13 @@ const dockerRequiredCloseBtn = document.getElementById('docker-required-close-bt
 const dockerRequiredDownloadBtn = document.getElementById('docker-required-download-btn');
 
 let dockerReady = true;
+let lastDockerStatus = { ready: true };
+let features = { ai: false, search: false };
 
 function applyDockerStatus(status) {
+  lastDockerStatus = status;
   dockerReady = !!(status && status.ready);
-  dockerBanner.classList.toggle('hidden', dockerReady);
+  dockerBanner.classList.toggle('hidden', dockerReady || !features.search);
   if (dockerReady) return;
   const showDownloadLink = !!(status && status.showDownloadLink);
   dockerBannerDownloadMsg.classList.toggle('hidden', !showDownloadLink);
@@ -97,7 +100,7 @@ window.api.onDockerStatus((status) => applyDockerStatus(status));
 
 dockerBannerLink.addEventListener('click', (e) => {
   e.preventDefault();
-  window.api.openDockerDownload();
+  window.openServices();
 });
 
 function showDockerRequiredModal() {
@@ -109,7 +112,8 @@ dockerRequiredCloseBtn.addEventListener('click', () => {
 });
 
 dockerRequiredDownloadBtn.addEventListener('click', () => {
-  window.api.openDockerDownload();
+  dockerRequiredModal.classList.add('hidden');
+  window.openServices();
 });
 
 const EDITABLE_FIELDS = [
@@ -297,8 +301,10 @@ let lastAnalyzedUrl = null;
 let selectedQuality = 'best';
 
 function updateAiControlsAvailability() {
-  crossRefBtn.disabled = !hasOllamaModel;
-  crossRefUnavailableMsg.classList.toggle('hidden', hasOllamaModel);
+  const searchAvailable = hasOllamaModel && features.search;
+  crossRefBtn.disabled = !searchAvailable;
+  crossRefUnavailableMsg.classList.toggle('hidden', searchAvailable);
+  for (const btn of document.querySelectorAll('.fiche-clean-btn')) btn.disabled = !hasOllamaModel;
 }
 
 function closeQualityMenu() {
@@ -357,7 +363,7 @@ async function refreshOllamaModels(selectedModel) {
   ollamaModelSelect.innerHTML = '';
 
   if (models.length === 0) {
-    ollamaStatus.textContent = "Ollama non détecté - installe-le (ollama.com) puis lance 'ollama pull qwen2.5'.";
+    ollamaStatus.textContent = "Assistant IA désactivé ou sans modèle - voir « Services ».";
     hasOllamaModel = false;
     updateAiControlsAvailability();
     return;
@@ -389,6 +395,8 @@ async function refreshOllamaModels(selectedModel) {
 
 async function loadSettings() {
   const settings = await window.api.getSettings();
+  features = (settings && settings.features) || features;
+  applyDockerStatus(lastDockerStatus);
   searxUrlInput.value = (settings && settings.searxUrl) || '';
   await refreshOllamaModels(settings && settings.ollamaModel);
 }
@@ -726,7 +734,7 @@ crossRefBtn.addEventListener('click', async () => {
       crossRefNote.textContent = message || 'La recherche a échoué.';
     }
   } finally {
-    crossRefBtn.disabled = !hasOllamaModel;
+    updateAiControlsAvailability();
     crossRefBtn.textContent = 'Rechercher une source alternative (IA)';
     crossRefLoadingOverlay.classList.add('hidden');
   }

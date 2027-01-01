@@ -1,18 +1,39 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Notification, powerSaveBlocker } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
 const fs = require('fs');
 const crypto = require('crypto');
+const { registerOptimizer } = require('./optimizer');
+const { createYtDlp, registerServices } = require('./services');
 
-const YT_DLP_PATH = app.isPackaged
-  ? path.join(process.resourcesPath, 'bin', 'yt-dlp.exe')
-  : path.join(__dirname, 'bin', 'yt-dlp.exe');
+// L'appli s'appelait « video-downloader » : au premier lancement sous son nouveau nom,
+// on reprend réglages, catégories et préférences. On copie sans déplacer, car un
+// conteneur SearxNG déjà créé lit encore son fichier dans l'ancien dossier.
+function importOldUserData() {
+  const oldDir = path.join(app.getPath('appData'), 'video-downloader');
+  const newDir = app.getPath('userData');
+  if (!fs.existsSync(oldDir) || fs.existsSync(path.join(newDir, 'settings.json')) || fs.existsSync(path.join(newDir, 'categories.json'))) return;
+  for (const name of ['settings.json', 'categories.json', 'searxng-settings.yml', 'Local Storage']) {
+    try {
+      const source = path.join(oldDir, name);
+      if (fs.existsSync(source)) fs.cpSync(source, path.join(newDir, name), { recursive: true });
+    } catch (err) {
+      console.error(`Reprise de « ${name} » impossible:`, err.message);
+    }
+  }
+}
+importOldUserData();
+
+const BIN_DIR = app.isPackaged
+  ? path.join(process.resourcesPath, 'bin')
+  : path.join(__dirname, 'bin');
+const ytDlp = createYtDlp({ binDir: BIN_DIR, userBinDir: path.join(app.getPath('userData'), 'bin') });
 const SEARXNG_SETTINGS_TEMPLATE_PATH = app.isPackaged
   ? path.join(process.resourcesPath, 'searxng-settings.yml')
   : path.join(__dirname, 'resources', 'searxng-settings.yml');
 const DEFAULT_DOWNLOAD_DIR = app.isPackaged
-  ? path.join(app.getPath('videos'), 'akiHome Downloader')
+  ? path.join(app.getPath('videos'), 'aDownloader')
   : path.join(__dirname, 'downloads');
 const OLLAMA_BASE_URL = 'http://localhost:11434';
 const DEFAULT_SEARX_URL = 'http://localhost:8080/search';
@@ -34,10 +55,13 @@ const DOWNLOAD_STAGE_LABELS = {
 };
 const DOCKER_DESKTOP_PATH = 'C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe';
 const OLLAMA_APP_PATH = path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Ollama', 'ollama app.exe');
+const DOCKER_SETTINGS_PATH = path.join(process.env.APPDATA || '', 'Docker', 'settings-store.json');
 const SEARXNG_CONTAINER_NAME = 'searxng';
-const DOCKER_DOWNLOAD_URL = 'https://www.docker.com/products/docker-desktop/';
-const OLLAMA_DOWNLOAD_URL = 'https://ollama.com/download';
 const BROWSER_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
+
+// Juste après l'installation de Docker, le PATH de l'appli ne le contient pas encore.
+// Le dossier entier est nécessaire : docker y cherche aussi docker-credential-desktop.
+process.env.PATH = `${process.env.PATH};C:\\Program Files\\Docker\\Docker\\resources\\bin`;
 
 let mainWindow;
 let categoriesFile;
@@ -65,6 +89,25 @@ function readSettings() {
 
 function writeSettings(settings) {
   fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2));
+}
+
+// Fonctions facultatives, activées ou non depuis « Services ». Sans choix enregistré,
+// on active celles dont le programme est déjà installé (comportement d'origine).
+// La recherche a besoin de l'IA pour exploiter ses résultats.
+function getFeatures() {
+  const saved = readSettings().features || {};
+  const ai = saved.ai ?? fs.existsSync(OLLAMA_APP_PATH);
+  return { ai, search: ai && (saved.search ?? fs.existsSync(DOCKER_DESKTOP_PATH)) };
+}
+
+function setFeature(name, enabled) {
+  const features = getFeatures();
+  if (!Object.hasOwn(features, name)) throw new Error('Fonction inconnue.');
+  features[name] = !!enabled;
+  if (name === 'search' && enabled) features.ai = true;
+  if (name === 'ai' && !enabled) features.search = false;
+  writeSettings({ ...readSettings(), features });
+  return features;
 }
 
 async function listOllamaModels() {
@@ -251,6 +294,26 @@ function hideAppWindow(processName) {
   );
 }
 
+// Réglage Docker « Open Docker Dashboard when Docker Desktop starts », désactivé pour
+// que Docker démarre sans fenêtre. Fait une seule fois : si l'utilisateur le réactive
+// ensuite, on n'y retouche pas. Tant que les conditions d'utilisation n'ont pas été
+// acceptées, Docker doit au contraire pouvoir afficher sa fenêtre.
+function disableDockerDashboardOnStartup() {
+  if (readSettings().dockerDashboardDisabled) return;
+  try {
+    const docker = JSON.parse(fs.readFileSync(DOCKER_SETTINGS_PATH, 'utf8'));
+    if (!docker.LicenseTermsVersion) return;
+    if (!docker.OpenUIOnStartupDisabled) {
+      const tmp = `${DOCKER_SETTINGS_PATH}.adownloader`;
+      fs.writeFileSync(tmp, JSON.stringify({ ...docker, OpenUIOnStartupDisabled: true }, null, 2));
+      fs.renameSync(tmp, DOCKER_SETTINGS_PATH);
+    }
+    writeSettings({ ...readSettings(), dockerDashboardDisabled: true });
+  } catch (err) {
+    console.error('Réglage du démarrage de Docker en arrière-plan impossible:', err.message);
+  }
+}
+
 // Le conteneur a besoin du format JSON activé (désactivé par défaut sur l'image
 // SearxNG), donc on lui fournit un settings.yml minimal (basé sur use_default_settings)
 // avec un secret généré une seule fois par installation et réutilisé ensuite.
@@ -288,7 +351,7 @@ async function createSearxngContainer() {
 // Docker Desktop ne démarre pas avec Windows et ne relance pas ses conteneurs
 // automatiquement : on le lance nous-mêmes puis on redémarre le conteneur SearxNG
 // utilisé par la fonctionnalité "cross-reference" avant que l'utilisateur en ait besoin.
-async function ensureSearxngContainer(onStatus = () => {}) {
+async function ensureSearxngContainer(onStatus = () => {}, { dockerTimeout = 90000, waitForInstall = false } = {}) {
   if (process.platform !== 'win32') return;
 
   onStatus('Vérification de Docker...');
@@ -298,6 +361,7 @@ async function ensureSearxngContainer(onStatus = () => {}) {
       return;
     }
     onStatus('Lancement de Docker Desktop...');
+    disableDockerDashboardOnStartup();
     try {
       spawn(DOCKER_DESKTOP_PATH, [], { detached: true, stdio: 'ignore' }).unref();
     } catch (err) {
@@ -307,7 +371,7 @@ async function ensureSearxngContainer(onStatus = () => {}) {
     }
 
     onStatus('En attente du démarrage de Docker...');
-    const deadline = Date.now() + 90000;
+    const deadline = Date.now() + dockerTimeout;
     let ready = false;
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 3000));
@@ -315,7 +379,7 @@ async function ensureSearxngContainer(onStatus = () => {}) {
       if (ready) break;
     }
     if (!ready) {
-      console.error('Docker Desktop ne répond pas après 90s.');
+      console.error(`Docker Desktop ne répond pas après ${dockerTimeout / 1000}s.`);
       onStatus('Docker met trop de temps à démarrer, réessaie plus tard.', { showDownloadLink: true });
       return;
     }
@@ -342,12 +406,23 @@ async function ensureSearxngContainer(onStatus = () => {}) {
   // de l'app pour ça : la fenêtre principale s'ouvre tout de suite et la bannière
   // Docker se met à jour en direct quand l'installation se termine.
   onStatus("Installation du moteur de recherche en arrière-plan (première utilisation)...");
-  createSearxngContainer()
+  const installation = createSearxngContainer()
     .then(() => onStatus('Prêt !', { ready: true }))
     .catch((err) => {
       console.error('Impossible de créer le conteneur SearxNG:', err.stderr || err.message || err);
       onStatus("Impossible d'installer le service de recherche.");
     });
+  if (waitForInstall) await installation;
+}
+
+async function isSearchReady() {
+  const { searxUrl } = readSettings();
+  try {
+    const res = await fetch(searxUrl || DEFAULT_SEARX_URL, { signal: AbortSignal.timeout(3000) });
+    return res.status < 500;
+  } catch {
+    return false;
+  }
 }
 
 async function isOllamaReady() {
@@ -375,13 +450,12 @@ async function ensureOllamaRunning(onStatus = () => {}) {
 
   onStatus("Lancement d'Ollama...");
   try {
-    spawn(OLLAMA_APP_PATH, [], { detached: true, stdio: 'ignore' }).unref();
+    spawn(OLLAMA_APP_PATH, ['hidden'], { detached: true, stdio: 'ignore' }).unref();
   } catch (err) {
     console.error('Impossible de lancer Ollama:', err);
     onStatus("Impossible de lancer Ollama.");
     return;
   }
-  setTimeout(() => hideAppWindow('ollama app'), 2000);
 
   const deadline = Date.now() + 20000;
   while (Date.now() < deadline) {
@@ -413,12 +487,10 @@ function createSplashWindow() {
   splashWindow.once('ready-to-show', () => splashWindow.show());
 }
 
-let splashShowedDownloadLink = false;
 let latestDockerStatus = { message: '', ready: false, showDownloadLink: false };
 
 function broadcastDockerStatus(message, options = {}) {
   latestDockerStatus = { message, ready: false, showDownloadLink: false, ...options };
-  if (options.showDownloadLink) splashShowedDownloadLink = true;
   if (splashWindow && !splashWindow.isDestroyed()) {
     splashWindow.webContents.send('docker-status', { message, ...options });
   }
@@ -453,18 +525,16 @@ app.whenReady().then(async () => {
   createSplashWindow();
 
   const splashStart = Date.now();
-  await ensureSearxngContainer(broadcastDockerStatus).catch((err) => {
+  const features = getFeatures();
+  if (features.search) await ensureSearxngContainer(broadcastDockerStatus).catch((err) => {
     console.error('Démarrage automatique de SearxNG échoué:', err);
   });
-  // On laisse le temps de lire (et cliquer) le message Docker avant de passer à
-  // la vérification d'Ollama, qui réutilise la même ligne de statut de la splash.
-  const dockerMinSplashTime = splashShowedDownloadLink ? 5000 : 600;
-  const dockerRemaining = dockerMinSplashTime - (Date.now() - splashStart);
+  const dockerRemaining = 600 - (Date.now() - splashStart);
   if (dockerRemaining > 0) {
     await new Promise((resolve) => setTimeout(resolve, dockerRemaining));
   }
 
-  await ensureOllamaRunning((message) => {
+  if (features.ai) await ensureOllamaRunning((message) => {
     if (splashWindow && !splashWindow.isDestroyed()) {
       splashWindow.webContents.send('docker-status', { message });
     }
@@ -536,8 +606,8 @@ function isValidUrl(url) {
 
 // yt-dlp a besoin d'exécuter du JS pour déchiffrer certaines vidéos YouTube
 // (sinon "403 Forbidden" sur ces vidéos précises). Le Node.js intégré à
-// Electron est détecté mais jugé incompatible par yt-dlp : on cherche donc un
-// vrai Node.js installé sur le système, si disponible.
+// Electron est détecté mais jugé incompatible par yt-dlp : on utilise donc le Deno
+// embarqué ou, à défaut, un vrai Node.js installé sur le système.
 let nodeJsPathPromise;
 function findSystemNodeJs() {
   if (!nodeJsPathPromise) {
@@ -561,9 +631,13 @@ function findSystemNodeJs() {
   return nodeJsPathPromise;
 }
 
-async function getYtDlpJsRuntimeArgs() {
+async function getYtDlpRuntimeArgs() {
+  const args = [];
+  if (fs.existsSync(path.join(BIN_DIR, 'ffmpeg.exe'))) args.push('--ffmpeg-location', BIN_DIR);
+  const denoPath = path.join(BIN_DIR, 'deno.exe');
+  if (fs.existsSync(denoPath)) return [...args, '--js-runtimes', `deno:${denoPath}`];
   const nodePath = await findSystemNodeJs();
-  return nodePath ? ['--js-runtimes', `node:${nodePath}`] : [];
+  return nodePath ? [...args, '--js-runtimes', `node:${nodePath}`] : args;
 }
 
 ipcMain.handle('analyze', async (_event, url) => {
@@ -571,9 +645,9 @@ ipcMain.handle('analyze', async (_event, url) => {
     throw new Error('Lien invalide.');
   }
 
-  const jsRuntimeArgs = await getYtDlpJsRuntimeArgs();
+  const runtimeArgs = await getYtDlpRuntimeArgs();
   return new Promise((resolve, reject) => {
-    const child = spawn(YT_DLP_PATH, [...jsRuntimeArgs, '-j', '--no-playlist', url]);
+    const child = spawn(ytDlp.currentPath(), [...runtimeArgs, '-j', '--no-playlist', url]);
     let stdout = '';
     let stderr = '';
 
@@ -713,7 +787,7 @@ ipcMain.handle('download', async (event, { url, quality, destFolder, category, o
   }
 
   const args = [
-    ...(await getYtDlpJsRuntimeArgs()),
+    ...(await getYtDlpRuntimeArgs()),
     '--no-playlist',
     '--newline',
     // --print met yt-dlp en mode "sortie silencieuse" par défaut (il ne montre
@@ -740,7 +814,7 @@ ipcMain.handle('download', async (event, { url, quality, destFolder, category, o
   args.push(url);
 
   return new Promise((resolve, reject) => {
-    const child = spawn(YT_DLP_PATH, args);
+    const child = spawn(ytDlp.currentPath(), args);
     let stderr = '';
     let lastLine = '';
     let finalFilePath = null;
@@ -822,6 +896,36 @@ ipcMain.handle('download', async (event, { url, quality, destFolder, category, o
   });
 });
 
+registerOptimizer({ ipcMain, app, powerSaveBlocker, binDir: BIN_DIR });
+
+registerServices({
+  ipcMain,
+  shell,
+  binDir: BIN_DIR,
+  ytDlp,
+  ollamaUrl: OLLAMA_BASE_URL,
+  ollamaAppPath: OLLAMA_APP_PATH,
+  dockerDesktopPath: DOCKER_DESKTOP_PATH,
+  listModels: listOllamaModels,
+  getFeatures,
+  setFeature,
+  isOllamaReady,
+  isDockerReady,
+  isSearchReady,
+  startOllama: async () => {
+    await ensureOllamaRunning();
+    if (!(await isOllamaReady())) throw new Error("Ollama ne répond pas. Réessaie dans un instant.");
+  },
+  // Au tout premier lancement, Docker attend que l'utilisateur accepte ses conditions.
+  startSearch: async (onMessage) => {
+    await ensureSearxngContainer((message, options) => {
+      broadcastDockerStatus(message, options);
+      onMessage(message);
+    }, { dockerTimeout: 5 * 60 * 1000, waitForInstall: true });
+    if (!latestDockerStatus.ready) throw new Error(latestDockerStatus.message);
+  },
+});
+
 ipcMain.handle('choose-folder', async () => {
   const result = await dialog.showOpenDialog(mainWindow, {
     properties: ['openDirectory', 'createDirectory'],
@@ -833,14 +937,6 @@ ipcMain.handle('choose-folder', async () => {
 
 ipcMain.handle('open-folder', async (_event, folderPath) => {
   await shell.openPath(folderPath || DEFAULT_DOWNLOAD_DIR);
-});
-
-ipcMain.on('open-docker-download', () => {
-  shell.openExternal(DOCKER_DOWNLOAD_URL);
-});
-
-ipcMain.on('open-ollama-download', () => {
-  shell.openExternal(OLLAMA_DOWNLOAD_URL);
 });
 
 ipcMain.handle('get-docker-status', () => latestDockerStatus);
@@ -860,14 +956,15 @@ ipcMain.handle('delete-category', async (_event, id) => {
   return categories;
 });
 
-ipcMain.handle('get-settings', async () => readSettings());
+ipcMain.handle('get-settings', async () => ({ ...readSettings(), features: getFeatures() }));
 
-ipcMain.handle('save-settings', async (_event, settings) => {
+ipcMain.handle('save-settings', async (_event, { ollamaModel, searxUrl }) => {
+  const settings = { ...readSettings(), ollamaModel, searxUrl };
   writeSettings(settings);
   return settings;
 });
 
-ipcMain.handle('list-ollama-models', async () => listOllamaModels());
+ipcMain.handle('list-ollama-models', async () => (getFeatures().ai ? listOllamaModels() : []));
 
 ipcMain.handle('clean-description', async (_event, { title, description }) => {
   const { ollamaModel } = readSettings();

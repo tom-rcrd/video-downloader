@@ -1021,3 +1021,247 @@ textarea.fiche-input::-webkit-scrollbar-thumb:hover {
   padding: 7px 16px;
   font-size: 0.9rem;
 }
+
+.optimize-modal {
+  max-width: 760px;
+  max-height: 96vh;
+}
+
+.optimize-modal .modal-title {
+  margin-bottom: 12px;
+}
+
+.optimize-intro {
+  margin: 0 0 20px;
+  font-size: 0.92rem;
+}
+
+.optimize-modal .folder-row {
+  padding: 0;
+}
+
+.optimize-modal .folder-row button {
+  flex-shrink: 0;
+}
+
+.optimize-modal #optimize-encoder {
+  width: 100%;
+}
+
+#optimize-summary {
+  margin: 18px 0 0;
+  font-size: 0.92rem;
+}
+
+.optimize-list {
+  max-height: min(260px, 24vh);
+  overflow-y: auto;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.optimize-list li + li {
+  border-top: 1px solid var(--border);
+}
+
+.optimize-list li.current {
+  background: var(--primary-soft);
+}
+
+.modal .optimize-list label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 9px 14px;
+  font-size: 0.9rem;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--text);
+}
+
+.optimize-list input {
+  flex-shrink: 0;
+  margin: 3px 0 0;
+  accent-color: var(--primary);
+}
+
+.optimize-name,
+.optimize-detail {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.optimize-detail {
+  margin-top: 2px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.optimize-list li.done .optimize-detail {
+  color: var(--success);
+}
+
+.optimize-list li.failed .optimize-detail {
+  color: var(--danger);
+}
+
+.optimize-progress {
+  margin-top: 18px;
+  text-align: center;
+}
+
+.optimize-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 22px;
+}
+
+.services-list,
+.services-needs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.services-list > li {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.services-list > li + li {
+  margin-top: 10px;
+}
+
+.services-list p {
+  margin: 0;
+}
+
+.services-list > li > .optimize-detail {
+  margin-top: 4px;
+}
+
+.modal .services-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--text);
+}
+
+.services-name {
+  flex: 1;
+}
+
+.services-state {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.services-state.ok {
+  color: var(--success);
+}
+
+.services-state.todo {
+  color: var(--danger);
+}
+
+.services-switch {
+  appearance: none;
+  flex-shrink: 0;
+  position: relative;
+  width: 42px;
+  height: 24px;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--border-strong);
+  cursor: pointer;
+  transition: background-color 0.2s ease-in-out;
+}
+
+.services-switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 0.2s ease-in-out;
+}
+
+.services-switch:checked {
+  background: var(--primary);
+}
+
+.services-switch:checked::after {
+  transform: translateX(18px);
+}
+
+.services-switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.services-switch:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(90, 113, 249, 0.35);
+}
+
+.services-needs {
+  margin-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.services-needs li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-top: 10px;
+}
+
+.services-need-name {
+  font-size: 0.9rem;
+}
+
+.services-dot {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--text-muted);
+}
+
+.services-needs li.ready .services-dot {
+  background: var(--success);
+  border-color: var(--success);
+}
+
+.services-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.services-info select {
+  margin-top: 8px;
+}
+
+.services-info .progress-bar {
+  margin: 8px 0 4px;
+}
+
+.services-needs button {
+  flex-shrink: 0;
+}

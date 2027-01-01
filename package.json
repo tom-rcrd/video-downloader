@@ -1,18 +1,22 @@
 {
-  "name": "video-downloader",
-  "version": "1.0.7",
+  "name": "adownloader",
+  "version": "1.1.0",
   "description": "Petit outil desktop pour telecharger des videos YouTube",
   "main": "main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
+    "fetch-tools": "node scripts/fetch-tools.js",
+    "dist": "node scripts/fetch-tools.js && electron-builder --publish never",
     "release": "node scripts/release.js"
   },
   "build": {
     "appId": "com.akihome.videodownloader",
-    "productName": "akiHome - Downloader",
+    "productName": "aDownloader",
     "files": [
       "main.js",
+      "optimizer.js",
+      "services.js",
       "preload.js",
       "preload-splash.js",
       "renderer/**/*",

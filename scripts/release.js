@@ -1,3 +1,4 @@
+const path = require('path');
 const { execSync, spawnSync } = require('child_process');
 
 let token;
@@ -10,6 +11,10 @@ try {
   );
   process.exit(1);
 }
+
+// Sans ces programmes, l'installateur serait publié incomplet.
+const tools = spawnSync(process.execPath, [path.join(__dirname, 'fetch-tools.js'), '--force'], { stdio: 'inherit' });
+if (tools.status !== 0) process.exit(tools.status ?? 1);
 
 const result = spawnSync('npx', ['electron-builder', '--publish', 'always'], {
   stdio: 'inherit',
